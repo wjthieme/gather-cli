@@ -1,4 +1,5 @@
 #! /usr/bin/env node
+import "./utility/proxy-env.js";
 import { runMusic } from "./commands/music.js";
 import { runDance } from "./commands/dance.js";
 import { runSpin } from "./commands/spin.js";

@@ -6,6 +6,7 @@ import { getValidJwt } from "./auth.js";
 import { GATHER_APP_ORIGIN, GATHER_WS_URL } from "./config.js";
 import { debug, DEBUG } from "./debug.js";
 import { fetchMe } from "./gather-api.js";
+import { getProxyAgentForWsUrl } from "./proxy-env.js";
 
 const DRY_RUN = process.env.DRY === "1";
 
@@ -1269,7 +1270,11 @@ export function openGuestGameSocketForCheckIn(
     const guestDisplayName = process.env.GATHER_GUEST_NAME?.trim() || "DJ";
     const url = buildWsUrl(spaceId, authUserId);
     debug("ws: guest check-in (spaceId+authUserId only, like browser WS)", url.slice(0, 200) + "…");
-    const socket = new WebSocket(url, { headers: GAME_WS_HEADERS });
+    const proxyAgent = getProxyAgentForWsUrl(url);
+    const socket = new WebSocket(url, {
+      headers: GAME_WS_HEADERS,
+      ...(proxyAgent ? { agent: proxyAgent } : {}),
+    });
     socket.binaryType = "arraybuffer";
     let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
     let fullStateChunkCount = 0;
@@ -1449,7 +1454,11 @@ export function createGatherConnection(
     const spaceUserId = creds.spaceUserId!;
     const url = buildWsUrl(spaceId, authUserId);
     debug("ws: connecting", url.slice(0, 80) + "...");
-    const socket = new WebSocket(url, { headers: GAME_WS_HEADERS });
+    const proxyAgent = getProxyAgentForWsUrl(url);
+    const socket = new WebSocket(url, {
+      headers: GAME_WS_HEADERS,
+      ...(proxyAgent ? { agent: proxyAgent } : {}),
+    });
     socket.binaryType = "arraybuffer";
     let resolved = false;
     const onReady = (reason: string) => {

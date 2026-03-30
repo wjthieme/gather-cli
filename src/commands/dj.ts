@@ -18,6 +18,7 @@ import {
   type GatherCredentials,
 } from "../utility/auth.js";
 import { fetchMe, primeGuestJoinPage } from "../utility/gather-api.js";
+import { getProxyAgentForWsUrl } from "../utility/proxy-env.js";
 import {
   collectPeerHintsFromGameStateMessage,
   findMapAreaIdByCanonicalName,
@@ -87,31 +88,6 @@ const DJ_APPLE_MUSIC_STATUS_POLL_MS = 3000;
 /** Emoji for DJ **now playing** custom status (`setCustomStatus`). */
 const DJ_NOW_PLAYING_STATUS_EMOJI = "🎵";
 
-/**
- * SFU **server-info** `producers…[].c` map keys are **Gather userAccount ids** (same id space as **`consume-request` `srcId`** — see `voice.har`).
- */
-function extractUserAccountIdsFromSfuServerInfo(payload: unknown): string[] {
-  const out = new Set<string>();
-  const walk = (obj: unknown, depth: number): void => {
-    if (depth > 16 || obj === null || typeof obj !== "object") return;
-    if (Array.isArray(obj)) {
-      for (const x of obj) walk(x, depth + 1);
-      return;
-    }
-    const rec = obj as Record<string, unknown>;
-    const c = rec.c;
-    if (c !== null && typeof c === "object" && !Array.isArray(c)) {
-      for (const k of Object.keys(c)) {
-        const t = k.trim();
-        if (UUID_RE.test(t)) out.add(t);
-      }
-    }
-    for (const v of Object.values(rec)) walk(v, depth + 1);
-  };
-  walk(payload, 0);
-  return [...out];
-}
-
 function findDeviceIdByName(name: string): number {
   const devices = portAudio.getDevices();
   const found = devices.find((d: any) => String(d.name) === name && Number(d.maxInputChannels) > 0);
@@ -128,8 +104,11 @@ function findDeviceIdByName(name: string): number {
   return Number((found as any).id);
 }
 
+const GATHER_ROUTER_IO_URL = "wss://router.v2.gather.town";
+
 async function getSfuAddr(spaceId: string, routerAuthToken: string, userAccountId: string): Promise<string> {
-  const socket = io("wss://router.v2.gather.town", {
+  const routerProxyAgent = getProxyAgentForWsUrl(GATHER_ROUTER_IO_URL);
+  const socket = io(GATHER_ROUTER_IO_URL, {
     path: "/socket.io/",
     transports: ["websocket"],
     // guest2.har: auth.token is always Firebase securetoken JWT (not users/me `token`).
@@ -141,6 +120,7 @@ async function getSfuAddr(spaceId: string, routerAuthToken: string, userAccountI
       "User-Agent": GATHER_UA,
       "Accept-Language": "en-US",
     },
+    ...(routerProxyAgent ? { agent: routerProxyAgent as any } : {}),
   });
 
   const cleanup = () => {
@@ -187,6 +167,7 @@ function connectSfuSocket(sfuWsBase: string, spaceId: string, routerAuthToken: s
   const pathPrefix = u.pathname.replace(/\/$/, "");
   const path = `${pathPrefix}/socket.io`;
   const sessionId = u.searchParams.get("sessionId");
+  const sfuProxyAgent = getProxyAgentForWsUrl(sfuWsBase);
 
   const socket = io(origin, {
     path: path.endsWith("/") ? path : `${path}/`,
@@ -199,6 +180,7 @@ function connectSfuSocket(sfuWsBase: string, spaceId: string, routerAuthToken: s
       "User-Agent": GATHER_UA,
       "Accept-Language": "en-US",
     },
+    ...(sfuProxyAgent ? { agent: sfuProxyAgent as any } : {}),
   });
   return socket;
 }
@@ -250,7 +232,7 @@ function attachSfuDebugTrafficLog(sfuSocket: Socket): void {
  *
  * **`consume-allow` `dstId`** is the listener’s **Gather `userAccount.id` UUID** (not `spaceUserId`). Confirmed in **`voice.har`**:
  * `consume-request` uses `zodData.srcId` = producer’s userAccount id; the joiner then sends **`consume-allow`** with `dstId` = each other participant’s **userAccount** id.
- * We discover listener **userAccount** UUIDs from game state (**SpaceUser** → **userAccount** when present), **server-info** `c` keys, and SFU consume-related payloads only (no REST peer resolution).
+ * We discover listener **userAccount** UUIDs from game state (**SpaceUser** → **userAccount** when present), SFU consume-related payloads (who asked to consume), and an explicit invite for the **host** — not every **UserAccount** row or **server-info** producer key (those over-include vs avatars in the space).
  * The guest sends **`teleport` once** to the **bottom row** of the **Dance Floor** (**`maxY`**), **horizontally centered**, facing **Up** (`poof.har`); when **SpaceUser** grid position shows they’re inside the area, the nav timer is cleared.
  * On **macOS**, **`setCustomStatus`** shows **Apple Music** now playing (**`title - artist`**); the in-space **name** stays **`GATHER_GUEST_NAME`** or **`DJ`**. When Music stops, **`clearCustomStatus`** runs.
  */
@@ -497,7 +479,6 @@ export async function runDj(): Promise<void> {
       const a = ua.trim();
       if (isUuidString(s) && isUuidString(a)) spaceUserIdToUserAccountId.set(s, a);
     }
-    for (const id of hints.userAccountIds) invitePeerAccountForDjsAudio(id);
     for (const su of hints.spaceUserIds) considerSpaceUserForVoiceInvite(su);
   };
 
@@ -511,10 +492,6 @@ export async function runDj(): Promise<void> {
   ] as const;
 
   sfuSocket.onAny((event, ...args: unknown[]) => {
-    if (event === "server-info" && args[0] !== undefined) {
-      const fromC = extractUserAccountIdsFromSfuServerInfo(args[0]);
-      for (const id of fromC) invitePeerAccountForDjsAudio(id);
-    }
     if (
       event === "connect" ||
       event === "disconnect" ||

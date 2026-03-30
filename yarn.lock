@@ -587,6 +587,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@types/proxy-from-env@npm:^1":
+  version: 1.0.4
+  resolution: "@types/proxy-from-env@npm:1.0.4"
+  dependencies:
+    "@types/node": "npm:*"
+  checksum: 10c0/ff2baedf8b5513ebf76bbe1b80079be45cc84c603951080656d2df64fcea2d3206489f22ec76f64cc3123b1c2a6836f97ed131a7456c769e22059dbca5904c35
+  languageName: node
+  linkType: hard
+
 "@types/ws@npm:^8.5.13":
   version: 8.18.1
   resolution: "@types/ws@npm:8.18.1"
@@ -974,12 +983,16 @@ __metadata:
     "@msgpack/msgpack": "npm:^3.0.0"
     "@roamhq/wrtc": "npm:^0.10.0"
     "@types/node": "npm:^22.10.0"
+    "@types/proxy-from-env": "npm:^1"
     "@types/ws": "npm:^8.5.13"
+    https-proxy-agent: "npm:^7.0.5"
     mediasoup-client: "npm:^3.18.7"
+    proxy-from-env: "npm:^1.1.0"
     socket.io-client: "npm:^4.8.3"
     tsup: "npm:^8.5.1"
     tsx: "npm:^4.19.2"
     typescript: "npm:^5.7.2"
+    undici: "npm:^7.24.6"
     ws: "npm:^8.18.0"
   bin:
     gather: dist/index.js
@@ -1039,7 +1052,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"https-proxy-agent@npm:^7.0.1":
+"https-proxy-agent@npm:^7.0.1, https-proxy-agent@npm:^7.0.5":
   version: 7.0.6
   resolution: "https-proxy-agent@npm:7.0.6"
   dependencies:
@@ -1402,6 +1415,13 @@ __metadata:
   version: 6.1.0
   resolution: "proc-log@npm:6.1.0"
   checksum: 10c0/4f178d4062733ead9d71a9b1ab24ebcecdfe2250916a5b1555f04fe2eda972a0ec76fbaa8df1ad9c02707add6749219d118a4fc46dc56bdfe4dde4b47d80bb82
+  languageName: node
+  linkType: hard
+
+"proxy-from-env@npm:^1.1.0":
+  version: 1.1.0
+  resolution: "proxy-from-env@npm:1.1.0"
+  checksum: 10c0/fe7dd8b1bdbbbea18d1459107729c3e4a2243ca870d26d34c2c1bcd3e4425b7bcc5112362df2d93cc7fb9746f6142b5e272fd1cc5c86ddf8580175186f6ad42b
   languageName: node
   linkType: hard
 
@@ -1809,6 +1829,13 @@ __metadata:
   version: 7.18.2
   resolution: "undici-types@npm:7.18.2"
   checksum: 10c0/85a79189113a238959d7a647368e4f7c5559c3a404ebdb8fc4488145ce9426fcd82252a844a302798dfc0e37e6fb178ff481ed03bc4caf634c5757d9ef43521d
+  languageName: node
+  linkType: hard
+
+"undici@npm:^7.24.6":
+  version: 7.24.6
+  resolution: "undici@npm:7.24.6"
+  checksum: 10c0/0f5413ccb20bafe27637a3a02cada731c53ee75f1df79029099db3af1eaaed410488489d9f430c09bd30bf0b925cb75fc30c39dff0689f656fd6fb7d75ded95f
   languageName: node
   linkType: hard
 
