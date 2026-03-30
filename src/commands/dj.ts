@@ -17,13 +17,7 @@ import {
   signInWithGatherCustomToken,
   type GatherCredentials,
 } from "../utility/auth.js";
-import {
-  fetchMe,
-  fetchSpaceRosterUserAccountIds,
-  fetchUserAccountIdForFirebaseAuthId,
-  fetchUserAccountIdForSpaceUser,
-  primeGuestJoinPage,
-} from "../utility/gather-api.js";
+import { fetchMe, primeGuestJoinPage } from "../utility/gather-api.js";
 import {
   collectPeerHintsFromGameStateMessage,
   findMapAreaIdByCanonicalName,
@@ -256,7 +250,7 @@ function attachSfuDebugTrafficLog(sfuSocket: Socket): void {
  *
  * **`consume-allow` `dstId`** is the listener’s **Gather `userAccount.id` UUID** (not `spaceUserId`). Confirmed in **`voice.har`**:
  * `consume-request` uses `zodData.srcId` = producer’s userAccount id; the joiner then sends **`consume-allow`** with `dstId` = each other participant’s **userAccount** id.
- * We discover **space user ids** from game state and map **spaceUser → userAccount** via REST where needed; we also use **server-info** `c` keys and host roster hints.
+ * We discover listener **userAccount** UUIDs from game state (**SpaceUser** → **userAccount** when present), **server-info** `c` keys, and SFU consume-related payloads only (no REST peer resolution).
  * The guest sends **`teleport` once** to the **bottom row** of the **Dance Floor** (**`maxY`**), **horizontally centered**, facing **Up** (`poof.har`); when **SpaceUser** grid position shows they’re inside the area, the nav timer is cleared.
  * On **macOS**, **`setCustomStatus`** shows **Apple Music** now playing (**`title - artist`**); the in-space **name** stays **`GATHER_GUEST_NAME`** or **`DJ`**. When Music stops, **`clearCustomStatus`** runs.
  */
@@ -414,7 +408,6 @@ export async function runDj(): Promise<void> {
     process.exit(1);
   }
   const userAccountId = me.userAccountId;
-  const guestAuthUserId = me.authUserId;
   const firebaseJwt = creds.accessToken!;
   const fbGather = gatherUserAccountIdFromFirebaseJwt(firebaseJwt);
   const srcIdForRouter = fbGather ?? userAccountId;
@@ -482,29 +475,8 @@ export async function runDj(): Promise<void> {
   };
 
   const allSeenSpaceUserIds = new Set<string>();
-  /** From game **SpaceUser** patches: `data.id` → `data.userAccountId` (`voice.har`); avoids useless REST when the server omits `UserAccount` rows for guests. */
+  /** From game **SpaceUser** patches: `data.id` → `data.userAccountId` (`voice.har`). */
   const spaceUserIdToUserAccountId = new Map<string, string>();
-  const resolveSpaceUserInFlight = new Set<string>();
-  const allSeenFirebaseAuthIds = new Set<string>();
-  const resolveFirebaseAuthInFlight = new Set<string>();
-
-  const considerFirebaseAuthForVoice = (firebaseAuthId: string): void => {
-    const fid = firebaseAuthId.trim();
-    if (fid.length < 8 || fid === guestAuthUserId) return;
-    allSeenFirebaseAuthIds.add(fid);
-    if (resolveFirebaseAuthInFlight.has(fid)) return;
-    resolveFirebaseAuthInFlight.add(fid);
-    void (async () => {
-      try {
-        const acc =
-          (await fetchUserAccountIdForFirebaseAuthId(hostJwt, fid)) ??
-          (await fetchUserAccountIdForFirebaseAuthId(firebaseJwt, fid));
-        if (acc) invitePeerAccountForDjsAudio(acc);
-      } finally {
-        resolveFirebaseAuthInFlight.delete(fid);
-      }
-    })();
-  };
 
   const considerSpaceUserForVoiceInvite = (spaceUserId: string): void => {
     const su = spaceUserId.trim();
@@ -515,22 +487,7 @@ export async function runDj(): Promise<void> {
       return;
     }
     const fromState = spaceUserIdToUserAccountId.get(su);
-    if (fromState) {
-      invitePeerAccountForDjsAudio(fromState);
-      return;
-    }
-    if (resolveSpaceUserInFlight.has(su)) return;
-    resolveSpaceUserInFlight.add(su);
-    void (async () => {
-      try {
-        const acc =
-          (await fetchUserAccountIdForSpaceUser(hostJwt, spaceId, su)) ??
-          (await fetchUserAccountIdForSpaceUser(firebaseJwt, spaceId, su));
-        if (acc) invitePeerAccountForDjsAudio(acc);
-      } finally {
-        resolveSpaceUserInFlight.delete(su);
-      }
-    })();
+    if (fromState) invitePeerAccountForDjsAudio(fromState);
   };
 
   const onGameMessageForVoicePeers = (msg: unknown): void => {
@@ -542,7 +499,6 @@ export async function runDj(): Promise<void> {
     }
     for (const id of hints.userAccountIds) invitePeerAccountForDjsAudio(id);
     for (const su of hints.spaceUserIds) considerSpaceUserForVoiceInvite(su);
-    for (const fid of hints.firebaseAuthIds) considerFirebaseAuthForVoice(fid);
   };
 
   const consumerHintKeys = [
@@ -598,25 +554,8 @@ export async function runDj(): Promise<void> {
 
   const voiceRescanTimer = setInterval(() => {
     for (const su of allSeenSpaceUserIds) considerSpaceUserForVoiceInvite(su);
-    for (const fid of allSeenFirebaseAuthIds) considerFirebaseAuthForVoice(fid);
   }, 8000);
   voiceRescanTimer.unref?.();
-
-  let hostRosterPollTimer: ReturnType<typeof setInterval> | undefined;
-  const pollHostRoster = (): void => {
-    void (async () => {
-      try {
-        const roster = await fetchSpaceRosterUserAccountIds(hostJwt, spaceId);
-        if (roster.length > 0) debug("dj: host roster resolved", roster.length, "userAccount id(s)");
-        for (const id of roster) invitePeerAccountForDjsAudio(id);
-      } catch {
-        /* ignore */
-      }
-    })();
-  };
-  pollHostRoster();
-  hostRosterPollTimer = setInterval(pollHostRoster, 12_000);
-  hostRosterPollTimer.unref?.();
 
   const routerCapsResp = await sfuRequest<any>(
     sfuSocket,
@@ -759,11 +698,6 @@ export async function runDj(): Promise<void> {
     }
     try {
       if (appleMusicStatusTimer) clearInterval(appleMusicStatusTimer);
-    } catch {
-      /* ignore */
-    }
-    try {
-      if (hostRosterPollTimer) clearInterval(hostRosterPollTimer);
     } catch {
       /* ignore */
     }
