@@ -6,6 +6,8 @@ import { runSpin } from "./commands/spin.js";
 import { runLogin } from "./commands/login.js";
 import { runLyrics } from "./commands/lyrics.js";
 import { runDj } from "./commands/dj.js";
+import { runStatus } from "./commands/status.js";
+import { runTeleport } from "./commands/teleport.js";
 
 const subcommand = process.argv[2];
 
@@ -31,6 +33,17 @@ async function main(): Promise<void> {
     case "spin":
       await runSpin();
       break;
+    case "status":
+      await runStatus();
+      break;
+    case "teleport":
+      if (!spaceIdArg?.trim()) {
+        console.error("Missing required argument: target display name");
+        console.error(`Usage: ${process.argv[0]} teleport <name>`);
+        process.exit(1);
+      }
+      await runTeleport(spaceIdArg);
+      break;
     case "login":
       if (!spaceIdArg?.trim()) {
         console.error("Missing required argument: spaceId or Gather space URL");
@@ -50,6 +63,8 @@ Commands:
   dj                Stream audio as a guest (game WS guest flow; after host allows, waits for GuestPass Admitted then enterSpace + follow). Default guest name DJ (GATHER_GUEST_NAME)
   dance             Move randomly and show party emoji
   spin              Spin in place (faceDirection + 🌀 emote)
+  status            Cycle random funny “productive work” custom statuses (dots animate each second)
+  teleport <name>   Teleport to another user's exact position (prefix match on display name)
   login <spaceId>   Interactive Google OAuth login (opens browser); required space ID or space URL saved to ~/.config/gather/auth.json
 
 Examples:
@@ -58,6 +73,8 @@ Examples:
   ${process.argv[0]} dj
   ${process.argv[0]} dance
   ${process.argv[0]} spin
+  ${process.argv[0]} status
+  ${process.argv[0]} teleport raph
   ${process.argv[0]} login <spaceId-or-spaceUrl>
 `);
         process.exit(0);

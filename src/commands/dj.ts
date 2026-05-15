@@ -80,7 +80,10 @@ function isUuidString(s: string): boolean {
 }
 
 /** Coworking **MapArea** `name` from game state (`voice.har`); guest **`teleport`**s here and stays inside the tile bounds (`poof.har`). */
-const DJ_STAY_AREA_NAME = "Dance Floor";
+const DJ_STAY_AREA_NAME = ((): string => {
+  const raw = process.env.DJ_STAY_AREA_NAME?.trim();
+  return raw ? raw : "";
+})();
 
 /** Poll **Music.app** to refresh **`setCustomStatus`** (macOS only). */
 const DJ_APPLE_MUSIC_STATUS_POLL_MS = 3000;

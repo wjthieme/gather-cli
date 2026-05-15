@@ -322,6 +322,11 @@ export async function runLyrics(): Promise<void> {
     // If the user scrubs or drift becomes large, re-anchor schedule clock.
     const estimated = getEstimatedPositionSec();
     if (Math.abs(estimated - nowPlaying.positionSec) > DRIFT_THRESHOLD_SEC) {
+      // Same track on repeat (or a large scrub backward): position jumps back while
+      // trackKey is unchanged, so startTrack() never runs — reset sent lines so lyrics fire again.
+      if (nowPlaying.positionSec < estimated - DRIFT_THRESHOLD_SEC) {
+        activeSentLineIds = new Set<number>();
+      }
       activeStartPositionSec = nowPlaying.positionSec;
       activeStartWallMs = Date.now();
       await scheduleNext();

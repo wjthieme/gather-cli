@@ -415,8 +415,8 @@ export function sendStopSpeaking(ws: WebSocket, spaceUserId: string): string {
 }
 
 const WAIT_FOR_FIRST_MSG_MS = 10000;
-/** Browser sends `loadSpaceUser` only after two `FullStateChunk` frames (not right after `SpaceStatus`). */
-const FULL_STATE_CHUNKS_BEFORE_GUEST_LOAD = 2;
+/** In practice we often only receive a single `FullStateChunk`; proceed after the first. */
+const FULL_STATE_CHUNKS_BEFORE_GUEST_LOAD = 1;
 const WAIT_FOR_GUEST_FULL_STATE_MS = 60_000;
 
 const UUID_RE =
@@ -543,6 +543,52 @@ export function decodeGatherGridPosition(value: unknown): { x: number; y: number
   return null;
 }
 
+export type GatherFaceDirection = (typeof FACE_DIRECTIONS)[number];
+
+/**
+ * Decode **SpaceUser** `direction` / **faceDirection** payloads: plain `"Left"`, tagged `{ k: "Direction", v: { value } }`, or msgpack **ext** (`sit.har`).
+ */
+export function decodeGatherFaceDirection(value: unknown): GatherFaceDirection | null {
+  if (value === null || value === undefined) return null;
+
+  if (typeof value === "string") {
+    const d = value.trim();
+    return (FACE_DIRECTIONS as readonly string[]).includes(d) ? (d as GatherFaceDirection) : null;
+  }
+
+  if (value instanceof ExtData) {
+    try {
+      const bytes = typeof value.data === "function" ? value.data(0) : value.data;
+      return decodeGatherFaceDirection(decode(bytes));
+    } catch {
+      return null;
+    }
+  }
+
+  if (typeof value === "object" && !Array.isArray(value)) {
+    const o = value as Record<string, unknown>;
+    if (o.k === "Direction" && o.v !== null && typeof o.v === "object" && !Array.isArray(o.v)) {
+      const val = (o.v as Record<string, unknown>).value;
+      if (typeof val === "string") {
+        const d = val.trim();
+        return (FACE_DIRECTIONS as readonly string[]).includes(d) ? (d as GatherFaceDirection) : null;
+      }
+    }
+    const t = o.type;
+    const raw = o.data;
+    if (typeof t === "number" && raw != null && typeof raw === "object" && "byteLength" in raw) {
+      try {
+        const u8 = raw instanceof Uint8Array ? raw : new Uint8Array(raw as ArrayBufferLike);
+        return decodeGatherFaceDirection(decode(u8));
+      } catch {
+        return null;
+      }
+    }
+  }
+
+  return null;
+}
+
 function patchModelIsSpaceUser(model: unknown): boolean {
   return model === "SpaceUser" || (typeof model === "string" && /^spaceuser$/i.test(model.trim()));
 }
@@ -577,6 +623,108 @@ export function mergeSpaceUserGridPositionsFromGameMessage(
       if (pos) into.set(patch.id.trim(), pos);
     }
   }
+}
+
+/**
+ * Merge **SpaceUser** facing from **FullStateChunk** / **DeltaState** (`addmodel` or **`replace`** on `/direction`).
+ */
+export function mergeSpaceUserDirectionsFromGameMessage(
+  msg: unknown,
+  into: Map<string, GatherFaceDirection>
+): void {
+  const patches = patchesFromGameMessage(msg);
+  if (!patches) return;
+
+  for (const p of patches) {
+    if (!p || typeof p !== "object") continue;
+    const patch = p as Record<string, unknown>;
+    if (!patchModelIsSpaceUser(patch.model)) continue;
+    const op = typeof patch.op === "string" ? patch.op.toLowerCase() : "";
+
+    if (op === "addmodel" && patch.data !== null && typeof patch.data === "object" && !Array.isArray(patch.data)) {
+      const d = patch.data as { id?: unknown; direction?: unknown };
+      const id = typeof d.id === "string" && UUID_RE.test(d.id.trim()) ? d.id.trim() : null;
+      if (!id) continue;
+      const dir = decodeGatherFaceDirection(d.direction);
+      if (dir) into.set(id, dir);
+      continue;
+    }
+
+    if (op === "replace" && typeof patch.id === "string" && UUID_RE.test(patch.id.trim())) {
+      const path = typeof patch.path === "string" ? patch.path : "";
+      if (path === "/direction" || path.endsWith("/direction")) {
+        const dir = decodeGatherFaceDirection(patch.data);
+        if (dir) into.set(patch.id.trim(), dir);
+      }
+    }
+  }
+}
+
+/**
+ * Merge **SpaceUser** display names from **FullStateChunk** / **DeltaState** (`addmodel` snapshot or **`replace`** on `/name`).
+ */
+export function mergeSpaceUserNamesFromGameMessage(
+  msg: unknown,
+  into: Map<string, string>
+): void {
+  const patches = patchesFromGameMessage(msg);
+  if (!patches) return;
+
+  for (const p of patches) {
+    if (!p || typeof p !== "object") continue;
+    const patch = p as Record<string, unknown>;
+    if (!patchModelIsSpaceUser(patch.model)) continue;
+    const op = typeof patch.op === "string" ? patch.op.toLowerCase() : "";
+
+    if (op === "addmodel" && patch.data !== null && typeof patch.data === "object" && !Array.isArray(patch.data)) {
+      const d = patch.data as { id?: unknown; name?: unknown };
+      const id = typeof d.id === "string" && UUID_RE.test(d.id.trim()) ? d.id.trim() : null;
+      const name = typeof d.name === "string" && d.name.trim() ? d.name.trim() : null;
+      if (id && name) into.set(id, name);
+      continue;
+    }
+
+    if (op === "replace" && typeof patch.id === "string" && UUID_RE.test(patch.id.trim())) {
+      const path = typeof patch.path === "string" ? patch.path : "";
+      if (path === "/name" || path.endsWith("/name")) {
+        const name = typeof patch.data === "string" && patch.data.trim() ? patch.data.trim() : null;
+        if (name) into.set(patch.id.trim(), name);
+      }
+    }
+  }
+}
+
+export type SpaceUserNameQueryMatch =
+  | { kind: "unique"; spaceUserId: string; displayName: string }
+  | { kind: "not_found" }
+  | { kind: "ambiguous"; matches: { spaceUserId: string; displayName: string }[] };
+
+/** Match a **SpaceUser** by display-name prefix (case-insensitive), e.g. `raph` → `Raphael`. */
+export function matchSpaceUserByNameQuery(
+  names: Map<string, string>,
+  query: string,
+  opts?: { excludeSpaceUserId?: string }
+): SpaceUserNameQueryMatch {
+  const q = query.trim().toLowerCase();
+  if (!q) return { kind: "not_found" };
+
+  const exclude = opts?.excludeSpaceUserId?.trim();
+  const matches: { spaceUserId: string; displayName: string }[] = [];
+  for (const [spaceUserId, displayName] of names) {
+    if (exclude && spaceUserId === exclude) continue;
+    const n = displayName.trim().toLowerCase();
+    if (n === q || n.startsWith(q)) {
+      matches.push({ spaceUserId, displayName });
+    }
+  }
+
+  const exact = matches.filter((m) => m.displayName.trim().toLowerCase() === q);
+  if (exact.length === 1) return { kind: "unique", ...exact[0]! };
+  if (exact.length > 1) return { kind: "ambiguous", matches: exact };
+
+  if (matches.length === 1) return { kind: "unique", ...matches[0]! };
+  if (matches.length > 1) return { kind: "ambiguous", matches };
+  return { kind: "not_found" };
 }
 
 /** Empty msgpack **ext** or missing link → no parent UUID (`MapArea.parentAreaId`, etc.). */
@@ -1223,6 +1371,8 @@ export function waitForGuestPassAdmitted(
 export type GatherConnectionOptions = {
   /** Inviter's **space user id** (same as real invite URL `copierid`, UUID). */
   copierId?: string;
+  /** Decoded game-router frames (after **Subscribe**), for position/name state, etc. */
+  onGameMessage?: (msg: unknown) => void;
 };
 
 /**
@@ -1512,6 +1662,7 @@ export function createGatherConnection(
       try {
         const buf = data instanceof ArrayBuffer ? new Uint8Array(data) : new Uint8Array(data as Buffer);
         const msg = decode(buf) as any;
+        opts?.onGameMessage?.(msg);
         const msgType = msg?.type;
         if (DEBUG && msgType && msgType !== "Heartbeat") {
           const preview = JSON.stringify(msg).slice(0, 200);
