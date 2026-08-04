@@ -34,7 +34,7 @@
     "mediasoup-client": "^3.18.7",
     "proxy-from-env": "^1.1.0",
     "socket.io-client": "^4.8.3",
-    "undici": "^7.24.6",
+    "undici": "^7.29.0",
     "ws": "^8.18.0"
   }
 }
