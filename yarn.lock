@@ -992,7 +992,7 @@ __metadata:
     tsup: "npm:^8.5.1"
     tsx: "npm:^4.19.2"
     typescript: "npm:^5.7.2"
-    undici: "npm:^7.24.6"
+    undici: "npm:^7.29.0"
     ws: "npm:^8.18.0"
   bin:
     gather: dist/index.js
@@ -1832,10 +1832,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"undici@npm:^7.24.6":
-  version: 7.24.6
-  resolution: "undici@npm:7.24.6"
-  checksum: 10c0/0f5413ccb20bafe27637a3a02cada731c53ee75f1df79029099db3af1eaaed410488489d9f430c09bd30bf0b925cb75fc30c39dff0689f656fd6fb7d75ded95f
+"undici@npm:^7.29.0":
+  version: 7.29.0
+  resolution: "undici@npm:7.29.0"
+  checksum: 10c0/85ea96e91e7f3de24de678cbbc54230fdd641a3b0643005f2aef044af1f1a2db8fbecb88b28e6fa78bb41ffeafda4479b57075b6b6ab92beac4b7b5ab53f9b10
   languageName: node
   linkType: hard
 
